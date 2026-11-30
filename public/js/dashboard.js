@@ -415,11 +415,11 @@ function showVisitorDetail(id) {
         <div><b>🪪 No. KTP / Identitas:</b><br><span style="font-family:monospace;letter-spacing:1px;font-weight:600;">${esc(r.ktp || '—')}</span></div>
         <div><b>🏷️ No. Name Tag:</b><br><span class="tag-badge">${esc(r.tag || '—')}</span></div>
         <div><b>🚗 Kendaraan:</b><br>${esc(r.kend || '—')}</div>
-        <div><b>👥 Jumlah Tamu:</b><br>${esc(r.jml || '1')} Orang</div>
-        <div><b>📅 Tanggal Masuk:</b><br>${esc(r.tgl || '—')}</div>
-        <div><b>⏱️ Jam Check-in:</b><br>${checkInTime}</div>
-        <div><b>🕒 Jam Check-out:</b><br>${checkOutTime}</div>
         <div><b>🛡️ Safety Briefing K3:</b><br>${isBriefed ? '<span style="color:#27ae60;font-weight:700;">✅ Sudah Dibriefing</span>' : '<span style="color:#e5483b;font-weight:700;">❌ Belum Dibriefing</span>'}</div>
+        <div><b>👥 Jumlah Tamu:</b><br>${esc(r.jml || '1')} Orang</div>
+        <div><b>⏱️ Jam Check-in:</b><br>${checkInTime}</div>
+        <div><b>📅 Tanggal Masuk:</b><br>${esc(r.tgl || '—')}</div>
+        <div><b>🕒 Jam Check-out:</b><br>${checkOutTime}</div>
       </div>
 
       <div>

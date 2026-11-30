@@ -340,52 +340,186 @@ function formatStatusBadge(status) {
   return '<span class="status-badge wait">🟡 Menunggu</span>';
 }
 
+function formatLogDateTime(val, fallbackDate, fallbackId) {
+  let d = null;
+  if (val && typeof val === 'string') {
+    if (val.includes('T')) {
+      d = new Date(val);
+    } else if (val.includes(':') && /\d{4}-\d{2}-\d{2}/.test(val)) {
+      d = new Date(val.replace(' ', 'T'));
+    }
+  }
+  if (!d || isNaN(d.getTime())) {
+    if (fallbackId && String(fallbackId).includes('-')) {
+      const ts = parseInt(String(fallbackId).split('-')[0], 10);
+      if (!isNaN(ts) && ts > 1000000000000) d = new Date(ts);
+    }
+  }
+  if (!d || isNaN(d.getTime())) {
+    if (fallbackDate && /\d{4}-\d{2}-\d{2}/.test(fallbackDate)) {
+      d = new Date(fallbackDate + 'T08:00:00');
+    } else if (val && /\d{4}-\d{2}-\d{2}/.test(val)) {
+      d = new Date(val + 'T08:00:00');
+    }
+  }
+  if (!d || isNaN(d.getTime())) return val || fallbackDate || '—';
+
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const day = d.getDate();
+  const m = months[d.getMonth()];
+  const y = d.getFullYear();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${day} ${m} ${y}, ${hh}.${mm}`;
+}
+
 function showVisitorDetail(id) {
   const r = data.find((x) => String(x.id) === String(id));
   if (!r) return;
 
   const photoSrc = r.foto || PHOTO_PLACEHOLDER;
-  const apdDisplay = formatApdBadges(r.apd);
   const statusDisplay = formatStatusBadge(r.status);
+  const isBriefed = (
+    r.briefed === true ||
+    r.briefed === 'true' ||
+    r.briefed === 1 ||
+    String(r.apd || '').includes('[K3_BRIEFED]')
+  );
+
+  let cleanApd = Array.isArray(r.apd) ? r.apd.join(', ') : String(r.apd || '');
+  cleanApd = cleanApd.replace(/\|?\s*\[K3_BRIEFED\]/gi, '').trim();
+  if (!cleanApd) cleanApd = 'Tidak memakai APD';
+
+  const checkInFormatted = formatLogDateTime(r.createdAt || r.inAt, r.tgl, r.id);
+  const checkOutFormatted = (r.status === 'Selesai' && (r.outAt || r.updatedAt))
+    ? formatLogDateTime(r.outAt || r.updatedAt, r.tgl)
+    : (r.outAt && r.outAt !== r.inAt ? formatLogDateTime(r.outAt, r.tgl) : '—');
 
   const detailHtml = `
-    <div class="visitor-detail-modal" style="display:flex;flex-direction:column;gap:16px;">
-      <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;">
-        <div style="flex-shrink:0;text-align:center;margin:0 auto;">
-          <img src="${photoSrc}" alt="${esc(r.nama)}" style="width:130px;height:175px;object-fit:cover;border-radius:10px;border:2px solid var(--acc);box-shadow:0 6px 18px rgba(0,0,0,0.35);">
-          <div style="margin-top:6px;font-size:11px;color:var(--muted);font-family:monospace;">ID: ${esc(String(r.id))}</div>
+    <div class="visitor-detail-modal" style="display:flex;flex-direction:column;font-family:inherit;">
+      <!-- Header Profil Tamu -->
+      <div style="display:flex;gap:16px;align-items:center;padding-bottom:16px;border-bottom:1px solid #f1f5f9;margin-bottom:18px;">
+        <img src="${photoSrc}" alt="${esc(r.nama)}" style="width:72px;height:90px;object-fit:cover;border-radius:8px;border:1.5px solid #cbd5e1;box-shadow:0 4px 10px rgba(0,0,0,0.08);flex-shrink:0;">
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <h3 style="margin:0;font-size:18px;font-weight:700;color:#0f172a;">${esc(r.nama)}</h3>
+            ${statusDisplay}
+          </div>
+          <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:#64748b;margin-bottom:4px;">
+            <div><span style="font-weight:600;color:#475569;">No. KTP:</span> <span style="font-family:monospace;font-weight:600;color:#0f172a;">${esc(r.ktp || '—')}</span></div>
+            <div><span style="font-weight:600;color:#475569;">Name Tag:</span> <span class="tag-badge" style="font-size:11px;">${esc(r.tag || '—')}</span></div>
+          </div>
+          ${r.alamat ? `<div style="font-size:12px;color:#64748b;"><span style="font-weight:600;color:#475569;">Alamat:</span> ${esc(r.alamat)}</div>` : ''}
         </div>
-        <div style="flex:1;min-width:200px;">
-          <h3 style="margin:0 0 6px;color:var(--pri);font-size:19px;">${esc(r.nama)}</h3>
-          <div style="margin-bottom:10px;">${statusDisplay}</div>
-          <div style="font-size:13px;line-height:1.65;">
-            <div>🏢 <b>Nama Perusahaan:</b> ${esc(r.usaha || '—')}</div>
-            <div>📍 <b>Alamat Perusahaan:</b> ${esc(r.alamat || '—')}</div>
-            <div>👤 <b>Pegawai PLN Tujuan:</b> ${esc(r.pegawai || '—')}</div>
-            <div>🎯 <b>Keperluan:</b> ${esc(r.perlu || '—')}</div>
+      </div>
+
+      <!-- Section: Perusahaan & Pegawai Tujuan -->
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px 20px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;">
+          <div style="color:#0e7490;flex-shrink:0;margin-top:2px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0e7490" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="9" y1="6" x2="9.01" y2="6"></line><line x1="15" y1="6" x2="15.01" y2="6"></line><line x1="9" y1="10" x2="9.01" y2="10"></line><line x1="15" y1="10" x2="15.01" y2="10"></line><line x1="9" y1="14" x2="9.01" y2="14"></line><line x1="15" y1="14" x2="15.01" y2="14"></line><line x1="9" y1="18" x2="15" y2="18"></line></svg>
+          </div>
+          <div>
+            <div style="font-size:13px;font-weight:600;color:#334155;line-height:1.3;">Perusahaan</div>
+            <div style="font-size:14px;color:#0f172a;margin-top:3px;font-weight:400;line-height:1.4;">${esc(r.usaha || '—')}</div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:12px;align-items:flex-start;">
+          <div style="color:#0e7490;flex-shrink:0;margin-top:2px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0e7490" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+          </div>
+          <div>
+            <div style="font-size:13px;font-weight:600;color:#334155;line-height:1.3;">Pegawai Tujuan</div>
+            <div style="font-size:14px;color:#0f172a;margin-top:3px;font-weight:400;line-height:1.4;">${esc(r.pegawai || '—')}</div>
           </div>
         </div>
       </div>
 
-      <div style="background:rgba(255,255,255,0.04);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:10px;">
-        <div><b>🪪 No. KTP / Identitas:</b><br><span style="font-family:monospace;letter-spacing:1px;font-weight:600;">${esc(r.ktp || '—')}</span></div>
-        <div><b>🏷️ No. Name Tag:</b><br><span class="tag-badge">${esc(r.tag || '—')}</span></div>
-        <div><b>🚗 Kendaraan:</b><br>${esc(r.kend || '—')}</div>
-        <div><b>👥 Jumlah Tamu:</b><br>${esc(r.jml || '1')} Orang</div>
-        <div><b>📅 Tanggal Masuk:</b><br>${esc(r.tgl || '—')}</div>
-        <div><b>⏱️ Waktu Check In:</b><br>${esc(r.inAt || '—')}</div>
-        <div><b>🕒 Waktu Check Out:</b><br>${esc(r.outAt || '—')}</div>
-        <div><b>🛡️ Safety Briefing K3:</b><br>${(r.briefed === true || r.briefed === 'true' || r.briefed === 1) ? '<span style="color:#27ae60;font-weight:700;">✅ Sudah Dibriefing</span>' : '<span style="color:#e5483b;font-weight:700;">❌ Belum Dibriefing</span>'}</div>
+      <!-- Section: Informasi Tambahan -->
+      <div style="font-size:15px;font-weight:700;color:#1e293b;margin:20px 0 14px;padding-top:14px;border-top:1px solid #f1f5f9;">Informasi Tambahan</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px 20px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;">
+          <div style="color:#0e7490;flex-shrink:0;margin-top:2px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0e7490" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg>
+          </div>
+          <div>
+            <div style="font-size:13px;font-weight:600;color:#334155;line-height:1.3;">Keperluan</div>
+            <div style="font-size:14px;color:#0f172a;margin-top:3px;font-weight:400;line-height:1.4;">${esc(r.perlu || '—')}</div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:12px;align-items:flex-start;">
+          <div style="color:#0e7490;flex-shrink:0;margin-top:2px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0e7490" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="9" rx="2"></rect><path d="M5 11l2-6h10l2 6"></path><circle cx="7.5" cy="16.5" r="1.5"></circle><circle cx="16.5" cy="16.5" r="1.5"></circle></svg>
+          </div>
+          <div>
+            <div style="font-size:13px;font-weight:600;color:#334155;line-height:1.3;">Kendaraan</div>
+            <div style="font-size:14px;color:#0f172a;margin-top:3px;font-weight:400;line-height:1.4;">${esc(r.kend || '—')}</div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:12px;align-items:flex-start;">
+          <div style="color:#0e7490;flex-shrink:0;margin-top:2px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0e7490" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+          </div>
+          <div>
+            <div style="font-size:13px;font-weight:600;color:#334155;line-height:1.3;">Jumlah Tamu</div>
+            <div style="font-size:14px;color:#0f172a;margin-top:3px;font-weight:400;line-height:1.4;">${esc(r.jml || '1')}</div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:12px;align-items:flex-start;">
+          <div style="color:#0e7490;flex-shrink:0;margin-top:2px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0e7490" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+          </div>
+          <div>
+            <div style="font-size:13px;font-weight:600;color:#334155;line-height:1.3;">Status Induksi</div>
+            <div style="font-size:14px;color:${isBriefed ? '#16a34a' : '#475569'};margin-top:3px;font-weight:600;line-height:1.4;">${isBriefed ? 'Ya' : 'Tidak'}</div>
+          </div>
+        </div>
       </div>
 
+      <!-- Section: APD Yang Dipakai -->
+      <div style="font-size:15px;font-weight:700;color:#1e293b;margin:20px 0 14px;padding-top:14px;border-top:1px solid #f1f5f9;">APD Yang Dipakai</div>
       <div>
-        <b style="font-size:13px;display:block;margin-bottom:6px;">🦺 Pemakaian APD Standar K3LH:</b>
-        <div style="display:flex;flex-wrap:wrap;gap:4px;">${apdDisplay}</div>
+        <div style="display:flex;gap:12px;align-items:flex-start;">
+          <div style="color:#0e7490;flex-shrink:0;margin-top:2px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0e7490" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 18a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1v-2a8 8 0 0 0-16 0v2z"></path><path d="M10 10V6a2 2 0 0 1 4 0v4"></path></svg>
+          </div>
+          <div>
+            <div style="font-size:13px;font-weight:600;color:#334155;line-height:1.3;">APD</div>
+            <div style="font-size:14px;color:#0f172a;margin-top:3px;font-weight:400;line-height:1.4;">${esc(cleanApd)}</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section: Log Tamu -->
+      <div style="font-size:15px;font-weight:700;color:#1e293b;margin:20px 0 14px;padding-top:14px;border-top:1px solid #f1f5f9;">Log Tamu</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px 20px;">
+        <div style="display:flex;gap:12px;align-items:flex-start;">
+          <div style="color:#0e7490;flex-shrink:0;margin-top:2px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0e7490" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path><polyline points="10 17 15 12 10 7"></polyline><line x1="15" y1="12" x2="3" y2="12"></line></svg>
+          </div>
+          <div>
+            <div style="font-size:13px;font-weight:600;color:#334155;line-height:1.3;">Jam Check-in</div>
+            <div style="font-size:14px;color:#0f172a;margin-top:3px;font-weight:400;line-height:1.4;">${checkInFormatted}</div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:12px;align-items:flex-start;">
+          <div style="color:#0e7490;flex-shrink:0;margin-top:2px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0e7490" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+          </div>
+          <div>
+            <div style="font-size:13px;font-weight:600;color:#334155;line-height:1.3;">Jam Check-out</div>
+            <div style="font-size:14px;color:#0f172a;margin-top:3px;font-weight:400;line-height:1.4;">${checkOutFormatted}</div>
+          </div>
+        </div>
       </div>
     </div>
   `;
 
-  const isBriefed = (r.briefed === true || r.briefed === 'true' || r.briefed === 1);
   const isK3 = (typeof adminRole !== 'undefined' && adminRole === 'admink3');
 
   let actionBtns = `<button class="btn ghost" onclick="$('#ov').classList.add('hide')">Tutup</button>`;
@@ -405,7 +539,7 @@ function showVisitorDetail(id) {
   }
 
   if (typeof openDialog === 'function') {
-    openDialog('Rincian Lengkap Data Tamu PLN', detailHtml, actionBtns);
+    openDialog('Detail Data Tamu', detailHtml, actionBtns);
   }
 }
 

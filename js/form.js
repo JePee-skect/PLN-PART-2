@@ -363,15 +363,16 @@ function handleSubmit() {
   // Langsung proses registrasi data tanpa modal konfirmasi kedua
   const uniqueId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const today = ymd();
+    const nowIso = new Date().toISOString();
     const rec = {
       id:        uniqueId,
       tgl:       today,
       apd:       noApd ? 'Tidak memakai APD' : apd.join(', '),
       foto:      photo,
       status:    'Check In',
-      inAt:      today,
+      inAt:      nowIso,
       briefed:   false,
-      createdAt: new Date().toISOString()
+      createdAt: nowIso
     };
 
     FIELDS.forEach((id) => {

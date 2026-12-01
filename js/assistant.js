@@ -484,7 +484,7 @@ function todaySummary() {
   const today   = data.filter((r) => r.tgl === t);
   const waiting = today.filter((r) => r.status === 'Menunggu').length;
   const inside  = today.filter((r) => r.status === 'Check In').length;
-  const out     = data.filter((r) => r.outAt === t).length;
+  const out     = data.filter((r) => logDateKey(r.outAt) === t).length;
 
   if (isEn) {
     return `Today, ${today.length} visitor(s) are recorded: ${waiting} waiting, ${inside} currently on-site, and ${out} checked out.`;

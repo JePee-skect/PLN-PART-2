@@ -122,15 +122,16 @@ function initDashboard() {
       const r = data.find((x) => String(x.id) === String(id));
       if (!r) return;
 
+      const nowIso = new Date().toISOString();
       if (r.status === 'Check In') {
         r.status = 'Selesai';
-        r.outAt  = ymd();
+        r.outAt  = nowIso;
       } else if (r.status === 'Menunggu') {
         r.status = 'Check In';
-        r.inAt   = ymd();
+        r.inAt   = nowIso;
       } else {
         r.status = 'Selesai';
-        r.outAt  = ymd();
+        r.outAt  = nowIso;
       }
 
       store.set('vms-data', data);
@@ -340,26 +341,45 @@ function formatStatusBadge(status) {
   return '<span class="status-badge wait">🟡 Menunggu</span>';
 }
 
+function logDateKey(val) {
+  if (typeof val !== 'string' || !val) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+
+  const date = new Date(val.includes('T') ? val : val.replace(' ', 'T'));
+  if (isNaN(date.getTime())) return '';
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 function formatLogTime(val, fallbackDate, fallbackId) {
   let d = null;
+  let hasTime = false;
   if (val && typeof val === 'string') {
-    if (val.includes('T')) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+      d = new Date(`${val}T00:00:00`);
+    } else if (val.includes('T')) {
       d = new Date(val);
+      hasTime = true;
     } else if (val.includes(':') && /\d{4}-\d{2}-\d{2}/.test(val)) {
       d = new Date(val.replace(' ', 'T'));
+      hasTime = true;
     }
   }
   if (!d || isNaN(d.getTime())) {
     if (fallbackId && String(fallbackId).includes('-')) {
       const ts = parseInt(String(fallbackId).split('-')[0], 10);
-      if (!isNaN(ts) && ts > 1000000000000) d = new Date(ts);
+      if (!isNaN(ts) && ts > 1000000000000) {
+        d = new Date(ts);
+        hasTime = true;
+      }
     }
   }
   if (!d || isNaN(d.getTime())) {
     if (fallbackDate && /\d{4}-\d{2}-\d{2}/.test(fallbackDate)) {
-      d = new Date(fallbackDate + 'T08:00:00');
+      d = new Date(fallbackDate + 'T00:00:00');
     } else if (val && /\d{4}-\d{2}-\d{2}/.test(val)) {
-      d = new Date(val + 'T08:00:00');
+      d = new Date(val + 'T00:00:00');
     }
   }
   if (!d || isNaN(d.getTime())) return val || fallbackDate || '—';
@@ -368,6 +388,7 @@ function formatLogTime(val, fallbackDate, fallbackId) {
   const day = d.getDate();
   const m = months[d.getMonth()];
   const y = d.getFullYear();
+  if (!hasTime) return `${day} ${m} ${y}`;
   const hh = String(d.getHours()).padStart(2, '0');
   const mm = String(d.getMinutes()).padStart(2, '0');
   return `${day} ${m} ${y}, ${hh}.${mm}`;
@@ -387,7 +408,10 @@ function showVisitorDetail(id) {
     String(r.apd || '').includes('[K3_BRIEFED]')
   );
 
-  const checkInTime = formatLogTime(r.createdAt || r.inAt, r.tgl, r.id);
+  const checkInValue = typeof r.inAt === 'string' && (r.inAt.includes('T') || r.inAt.includes(':'))
+    ? r.inAt
+    : (r.createdAt || r.inAt);
+  const checkInTime = formatLogTime(checkInValue, r.tgl, r.id);
   const checkOutTime = (r.status === 'Selesai' && (r.outAt || r.updatedAt))
     ? formatLogTime(r.outAt || r.updatedAt, r.tgl)
     : (r.outAt && r.outAt !== r.inAt && r.outAt !== r.tgl ? formatLogTime(r.outAt, r.tgl) : '—');
@@ -562,8 +586,8 @@ function renderTable() {
   const query = $('#q') ? $('#q').value.trim().toLowerCase() : '';
 
   if ($('#s1')) $('#s1').textContent = data.filter((r) => r.tgl === today).length;
-  if ($('#s2')) $('#s2').textContent = data.filter((r) => r.inAt === today).length;
-  if ($('#s3')) $('#s3').textContent = data.filter((r) => r.outAt === today).length;
+  if ($('#s2')) $('#s2').textContent = data.filter((r) => logDateKey(r.inAt) === today).length;
+  if ($('#s3')) $('#s3').textContent = data.filter((r) => logDateKey(r.outAt) === today).length;
 
   const rows = data.filter((r) => {
     const matchDate  = (!from || r.tgl >= from) && (!to || r.tgl <= to);

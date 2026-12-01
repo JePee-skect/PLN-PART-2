@@ -430,8 +430,8 @@ function showVisitorDetail(id) {
     ? r.inAt
     : (r.createdAt || r.inAt);
   const checkInTime = formatLogTime(checkInValue, r.tgl, r.id);
-  const checkOutTime = (r.status === 'Selesai' && (r.outAt || r.updatedAt))
-    ? formatLogTime(r.outAt || r.updatedAt, r.tgl)
+  const checkOutTime = (r.status === 'Selesai' && r.outAt)
+    ? formatLogTime(r.outAt, r.tgl)
     : (r.outAt && r.outAt !== r.inAt && r.outAt !== r.tgl ? formatLogTime(r.outAt, r.tgl) : '—');
 
   const detailHtml = `

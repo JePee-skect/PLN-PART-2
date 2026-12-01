@@ -347,17 +347,34 @@ function logDateKey(val) {
 
   const date = new Date(val.includes('T') ? val : val.replace(' ', 'T'));
   if (isNaN(date.getTime())) return '';
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day}`;
+  const parts = jakartaDateTimeParts(date);
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function jakartaDateTimeParts(date) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(date);
+  return parts.reduce((result, part) => {
+    if (part.type !== 'literal') result[part.type] = part.value;
+    return result;
+  }, {});
 }
 
 function formatLogTime(val, fallbackDate, fallbackId) {
   let d = null;
   let hasTime = false;
+  let dateOnlyValue = '';
   if (val && typeof val === 'string') {
     if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
       d = new Date(`${val}T00:00:00`);
+      dateOnlyValue = val;
     } else if (val.includes('T')) {
       d = new Date(val);
       hasTime = true;
@@ -378,20 +395,21 @@ function formatLogTime(val, fallbackDate, fallbackId) {
   if (!d || isNaN(d.getTime())) {
     if (fallbackDate && /\d{4}-\d{2}-\d{2}/.test(fallbackDate)) {
       d = new Date(fallbackDate + 'T00:00:00');
+      dateOnlyValue = fallbackDate;
     } else if (val && /\d{4}-\d{2}-\d{2}/.test(val)) {
       d = new Date(val + 'T00:00:00');
+      dateOnlyValue = val;
     }
   }
   if (!d || isNaN(d.getTime())) return val || fallbackDate || '—';
 
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-  const day = d.getDate();
-  const m = months[d.getMonth()];
-  const y = d.getFullYear();
-  if (!hasTime) return `${day} ${m} ${y}`;
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${day} ${m} ${y}, ${hh}.${mm}`;
+  if (!hasTime && dateOnlyValue) {
+    const [year, month, day] = dateOnlyValue.split('-');
+    return `${Number(day)} ${months[Number(month) - 1]} ${year}`;
+  }
+  const parts = jakartaDateTimeParts(d);
+  return `${Number(parts.day)} ${months[Number(parts.month) - 1]} ${parts.year}, ${parts.hour}.${parts.minute}`;
 }
 
 function showVisitorDetail(id) {

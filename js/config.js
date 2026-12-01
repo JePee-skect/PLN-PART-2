@@ -25,8 +25,16 @@ const store = {
 };
 
 // Format Tanggal & Keamanan Teks
-const pad = (n) => String(n).padStart(2, '0');
-const ymd = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const ymd = (d = new Date()) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(d);
+  const getPart = (type) => parts.find(part => part.type === type).value;
+  return `${getPart('year')}-${getPart('month')}-${getPart('day')}`;
+};
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({
   '&': '&amp;',
   '<': '&lt;',

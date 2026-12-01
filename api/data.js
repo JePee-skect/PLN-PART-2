@@ -126,17 +126,24 @@ function supabaseRequest(method, endpoint, body = null, extraHeaders = {}) {
 }
 
 // Ambil seluruh data pengunjung dari Supabase
+function applyApdMarkersToRecord(r) {
+  const apdStr = String(r.apd || '');
+  const isBriefed = (r.briefed === true || r.briefed === 'true' || r.briefed === 1 || apdStr.includes('[K3_BRIEFED]'));
+  const inMatch = apdStr.match(/\[IN:([^\]]+)\]/i);
+  const outMatch = apdStr.match(/\[OUT:([^\]]+)\]/i);
+  return {
+    ...r,
+    briefed: isBriefed,
+    inAt: inMatch ? inMatch[1] : r.inAt,
+    outAt: outMatch ? outMatch[1] : r.outAt
+  };
+}
+
 async function fetchSupabaseVisitors() {
   try {
     const res = await supabaseRequest('GET', '/rest/v1/visitors?select=*&order=tgl.desc,id.desc');
     if (res.status === 200 && Array.isArray(res.data)) {
-      return res.data.map(r => {
-        const isBriefed = (r.briefed === true || r.briefed === 'true' || r.briefed === 1 || String(r.apd || '').includes('[K3_BRIEFED]'));
-        return {
-          ...r,
-          briefed: isBriefed
-        };
-      });
+      return res.data.map(applyApdMarkersToRecord);
     }
   } catch (err) {
     console.warn('[Supabase Fetch Warn]:', err.message);
@@ -152,11 +159,20 @@ async function upsertSupabaseVisitors(records) {
     const rows = list.map(r => {
       const isBriefed = (r.briefed === true || r.briefed === 'true' || r.briefed === 1 || String(r.apd || '').includes('[K3_BRIEFED]'));
 
-      // Sinkronkan tag [K3_BRIEFED] ke kolom apd sebagai jaminan cloud persistence
+      // Sinkronkan tag [K3_BRIEFED], [IN:...], dan [OUT:...] ke kolom apd sebagai jaminan cloud persistence
       let apdStr = Array.isArray(r.apd) ? r.apd.join(', ') : String(r.apd || '');
-      apdStr = apdStr.replace(/\|?\s*\[K3_BRIEFED\]/gi, '').trim();
-      if (isBriefed) {
-        apdStr = apdStr ? `${apdStr} | [K3_BRIEFED]` : '[K3_BRIEFED]';
+      const existingInMatch = apdStr.match(/\[IN:([^\]]+)\]/i);
+      const existingOutMatch = apdStr.match(/\[OUT:([^\]]+)\]/i);
+      apdStr = apdStr.replace(/\|?\s*\[(?:K3_BRIEFED|IN:[^\]]+|OUT:[^\]]+)\]/gi, '').trim();
+
+      const tags = [];
+      if (isBriefed) tags.push('[K3_BRIEFED]');
+      const inIso = (typeof r.inAt === 'string' && (r.inAt.includes('T') || r.inAt.includes(':'))) ? r.inAt : (existingInMatch ? existingInMatch[1] : '');
+      const outIso = (typeof r.outAt === 'string' && (r.outAt.includes('T') || r.outAt.includes(':'))) ? r.outAt : (existingOutMatch ? existingOutMatch[1] : '');
+      if (inIso) tags.push(`[IN:${inIso}]`);
+      if (outIso) tags.push(`[OUT:${outIso}]`);
+      if (tags.length > 0) {
+        apdStr = apdStr ? `${apdStr} | ${tags.join(' ')}` : tags.join(' ');
       }
 
       return {

@@ -85,13 +85,8 @@ function initDashboard() {
         const currentBriefed = (r.briefed === true || r.briefed === 'true' || r.briefed === 1 || String(r.apd || '').includes('[K3_BRIEFED]'));
         r.briefed = !currentBriefed;
 
-        // Update tag APD untuk redundansi cloud database
-        let apdStr = Array.isArray(r.apd) ? r.apd.join(', ') : String(r.apd || '');
-        apdStr = apdStr.replace(/\|?\s*\[K3_BRIEFED\]/gi, '').trim();
-        if (r.briefed) {
-          apdStr = apdStr ? `${apdStr} | [K3_BRIEFED]` : '[K3_BRIEFED]';
-        }
-        r.apd = apdStr;
+        r.apd = r.apd || '';
+        syncApdSystemMarkers(r);
 
         // Simpan langsung ke cache lokal & storage persistent
         const briefedMap = (typeof store !== 'undefined' ? store.get('vms-briefed-ids', {}) : {}) || {};
@@ -122,16 +117,18 @@ function initDashboard() {
       const r = data.find((x) => String(x.id) === String(id));
       if (!r) return;
 
+      const nowIso = new Date().toISOString();
       if (r.status === 'Check In') {
         r.status = 'Selesai';
-        r.outAt  = ymd();
+        r.outAt  = nowIso;
       } else if (r.status === 'Menunggu') {
         r.status = 'Check In';
-        r.inAt   = ymd();
+        r.inAt   = nowIso;
       } else {
         r.status = 'Selesai';
-        r.outAt  = ymd();
+        r.outAt  = nowIso;
       }
+      syncApdSystemMarkers(r);
 
       store.set('vms-data', data);
       if (typeof syncDataToServer === 'function') syncDataToServer(r);
@@ -198,7 +195,7 @@ function exportToExcel() {
     r.usaha || '',
     r.alamat || '',
     r.pegawai || '',
-    Array.isArray(r.apd) ? r.apd.join(', ') : String(r.apd || '').replace(/\|?\s*\[K3_BRIEFED\]/gi, '').trim(),
+    stripApdSystemMarkers(r.apd),
     r.perlu || '',
     r.kend || '',
     String(r.tag || ''),
@@ -317,10 +314,28 @@ function downloadExcelXmlFallback(headers, rows, fileName) {
   }
 }
 
+function stripApdSystemMarkers(apd) {
+  const raw = Array.isArray(apd) ? apd.join(', ') : String(apd || '');
+  return raw.replace(/\|?\s*\[(?:K3_BRIEFED|IN:[^\]]+|OUT:[^\]]+)\]/gi, '').trim();
+}
+
+function syncApdSystemMarkers(record) {
+  let raw = Array.isArray(record.apd) ? record.apd.join(', ') : String(record.apd || '');
+  const existingIn = raw.match(/\[IN:([^\]]+)\]/i);
+  const existingOut = raw.match(/\[OUT:([^\]]+)\]/i);
+  const clean = stripApdSystemMarkers(raw);
+  const tags = [];
+  if (record.briefed) tags.push('[K3_BRIEFED]');
+  const inIso = (typeof record.inAt === 'string' && (record.inAt.includes('T') || record.inAt.includes(':'))) ? record.inAt : (existingIn ? existingIn[1] : '');
+  const outIso = (typeof record.outAt === 'string' && (record.outAt.includes('T') || record.outAt.includes(':'))) ? record.outAt : (existingOut ? existingOut[1] : '');
+  if (inIso) tags.push(`[IN:${inIso}]`);
+  if (outIso) tags.push(`[OUT:${outIso}]`);
+  record.apd = tags.length > 0 ? (clean ? `${clean} | ${tags.join(' ')}` : tags.join(' ')) : clean;
+}
+
 function formatApdBadges(apd) {
   if (!apd) return '<span class="apd-tag none">Tidak Ada</span>';
-  let rawApd = Array.isArray(apd) ? apd.join(', ') : String(apd);
-  rawApd = rawApd.replace(/\|?\s*\[K3_BRIEFED\]/gi, '').trim();
+  const rawApd = stripApdSystemMarkers(apd);
   if (!rawApd) return '<span class="apd-tag none">Tidak Ada</span>';
   if (rawApd.toLowerCase().includes('tidak')) {
     return '<span class="apd-tag none">⚠️ Tidak memakai APD</span>';
@@ -340,37 +355,75 @@ function formatStatusBadge(status) {
   return '<span class="status-badge wait">🟡 Menunggu</span>';
 }
 
+function logDateKey(val) {
+  if (typeof val !== 'string' || !val) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+
+  const date = new Date(val.includes('T') ? val : val.replace(' ', 'T'));
+  if (isNaN(date.getTime())) return '';
+  const parts = jakartaDateTimeParts(date);
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function jakartaDateTimeParts(date) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(date);
+  return parts.reduce((result, part) => {
+    if (part.type !== 'literal') result[part.type] = part.value;
+    return result;
+  }, {});
+}
+
 function formatLogTime(val, fallbackDate, fallbackId) {
   let d = null;
+  let hasTime = false;
+  let dateOnlyValue = '';
   if (val && typeof val === 'string') {
-    if (val.includes('T')) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+      d = new Date(`${val}T00:00:00`);
+      dateOnlyValue = val;
+    } else if (val.includes('T')) {
       d = new Date(val);
+      hasTime = true;
     } else if (val.includes(':') && /\d{4}-\d{2}-\d{2}/.test(val)) {
       d = new Date(val.replace(' ', 'T'));
+      hasTime = true;
     }
   }
   if (!d || isNaN(d.getTime())) {
     if (fallbackId && String(fallbackId).includes('-')) {
       const ts = parseInt(String(fallbackId).split('-')[0], 10);
-      if (!isNaN(ts) && ts > 1000000000000) d = new Date(ts);
+      if (!isNaN(ts) && ts > 1000000000000) {
+        d = new Date(ts);
+        hasTime = true;
+      }
     }
   }
   if (!d || isNaN(d.getTime())) {
     if (fallbackDate && /\d{4}-\d{2}-\d{2}/.test(fallbackDate)) {
-      d = new Date(fallbackDate + 'T08:00:00');
+      d = new Date(fallbackDate + 'T00:00:00');
+      dateOnlyValue = fallbackDate;
     } else if (val && /\d{4}-\d{2}-\d{2}/.test(val)) {
-      d = new Date(val + 'T08:00:00');
+      d = new Date(val + 'T00:00:00');
+      dateOnlyValue = val;
     }
   }
   if (!d || isNaN(d.getTime())) return val || fallbackDate || '—';
 
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-  const day = d.getDate();
-  const m = months[d.getMonth()];
-  const y = d.getFullYear();
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${day} ${m} ${y}, ${hh}.${mm}`;
+  if (!hasTime && dateOnlyValue) {
+    const [year, month, day] = dateOnlyValue.split('-');
+    return `${Number(day)} ${months[Number(month) - 1]} ${year}`;
+  }
+  const parts = jakartaDateTimeParts(d);
+  return `${Number(parts.day)} ${months[Number(parts.month) - 1]} ${parts.year}, ${parts.hour}.${parts.minute}`;
 }
 
 function showVisitorDetail(id) {
@@ -387,9 +440,12 @@ function showVisitorDetail(id) {
     String(r.apd || '').includes('[K3_BRIEFED]')
   );
 
-  const checkInTime = formatLogTime(r.createdAt || r.inAt, r.tgl, r.id);
-  const checkOutTime = (r.status === 'Selesai' && (r.outAt || r.updatedAt))
-    ? formatLogTime(r.outAt || r.updatedAt, r.tgl)
+  const checkInValue = typeof r.inAt === 'string' && (r.inAt.includes('T') || r.inAt.includes(':'))
+    ? r.inAt
+    : (r.createdAt || r.inAt);
+  const checkInTime = formatLogTime(checkInValue, r.tgl, r.id);
+  const checkOutTime = (r.status === 'Selesai' && r.outAt)
+    ? formatLogTime(r.outAt, r.tgl)
     : (r.outAt && r.outAt !== r.inAt && r.outAt !== r.tgl ? formatLogTime(r.outAt, r.tgl) : '—');
 
   const detailHtml = `
@@ -462,13 +518,7 @@ function toggleVisitorBriefing(id) {
   if (!r) return;
   const currentBriefed = (r.briefed === true || r.briefed === 'true' || r.briefed === 1 || String(r.apd || '').includes('[K3_BRIEFED]'));
   r.briefed = !currentBriefed;
-
-  let apdStr = Array.isArray(r.apd) ? r.apd.join(', ') : String(r.apd || '');
-  apdStr = apdStr.replace(/\|?\s*\[K3_BRIEFED\]/gi, '').trim();
-  if (r.briefed) {
-    apdStr = apdStr ? `${apdStr} | [K3_BRIEFED]` : '[K3_BRIEFED]';
-  }
-  r.apd = apdStr;
+  syncApdSystemMarkers(r);
 
   const briefedMap = (typeof store !== 'undefined' ? store.get('vms-briefed-ids', {}) : {}) || {};
   briefedMap[String(r.id)] = r.briefed;
@@ -521,6 +571,7 @@ function updateVisitorStatus(id, newStatus) {
   const nowIso = new Date().toISOString();
   if (newStatus === 'Check In') r.inAt = nowIso;
   if (newStatus === 'Selesai') r.outAt = nowIso;
+  syncApdSystemMarkers(r);
   store.set('vms-data', data);
   if (typeof syncDataToServer === 'function') syncDataToServer(r);
   renderTable();
@@ -562,8 +613,8 @@ function renderTable() {
   const query = $('#q') ? $('#q').value.trim().toLowerCase() : '';
 
   if ($('#s1')) $('#s1').textContent = data.filter((r) => r.tgl === today).length;
-  if ($('#s2')) $('#s2').textContent = data.filter((r) => r.inAt === today).length;
-  if ($('#s3')) $('#s3').textContent = data.filter((r) => r.outAt === today).length;
+  if ($('#s2')) $('#s2').textContent = data.filter((r) => logDateKey(r.inAt) === today).length;
+  if ($('#s3')) $('#s3').textContent = data.filter((r) => logDateKey(r.outAt) === today).length;
 
   const rows = data.filter((r) => {
     const matchDate  = (!from || r.tgl >= from) && (!to || r.tgl <= to);

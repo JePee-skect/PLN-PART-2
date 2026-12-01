@@ -25,8 +25,16 @@ const store = {
 };
 
 // Format Tanggal & Keamanan Teks
-const pad = (n) => String(n).padStart(2, '0');
-const ymd = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const ymd = (d = new Date()) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(d);
+  const getPart = (type) => parts.find(part => part.type === type).value;
+  return `${getPart('year')}-${getPart('month')}-${getPart('day')}`;
+};
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({
   '&': '&amp;',
   '<': '&lt;',
@@ -280,6 +288,21 @@ function mergeVisitorsWithLocalState(serverList) {
         isBriefed = hasApdTag || hasStored || hasLocal;
       }
 
+      const serverApd = String(serverRow.apd || '');
+      const inMatch = serverApd.match(/\[IN:([^\]]+)\]/i);
+      const outMatch = serverApd.match(/\[OUT:([^\]]+)\]/i);
+
+      const resolvedInAt = inMatch ? inMatch[1] : (
+        (localRow && typeof localRow.inAt === 'string' && localRow.inAt.includes('T') && serverRow.inAt && localRow.inAt.startsWith(String(serverRow.inAt).slice(0, 10)))
+          ? localRow.inAt
+          : serverRow.inAt
+      );
+      const resolvedOutAt = outMatch ? outMatch[1] : (
+        (localRow && typeof localRow.outAt === 'string' && localRow.outAt.includes('T') && serverRow.outAt && localRow.outAt.startsWith(String(serverRow.outAt).slice(0, 10)))
+          ? localRow.outAt
+          : serverRow.outAt
+      );
+
       briefedMap[id] = isBriefed;
       if (isBriefed) {
         registerBriefedVisitor(serverRow);
@@ -287,6 +310,8 @@ function mergeVisitorsWithLocalState(serverList) {
 
       return {
         ...serverRow,
+        inAt: resolvedInAt,
+        outAt: resolvedOutAt,
         briefed: isBriefed
       };
     });

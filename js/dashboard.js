@@ -85,13 +85,8 @@ function initDashboard() {
         const currentBriefed = (r.briefed === true || r.briefed === 'true' || r.briefed === 1 || String(r.apd || '').includes('[K3_BRIEFED]'));
         r.briefed = !currentBriefed;
 
-        // Update tag APD untuk redundansi cloud database
-        let apdStr = Array.isArray(r.apd) ? r.apd.join(', ') : String(r.apd || '');
-        apdStr = apdStr.replace(/\|?\s*\[K3_BRIEFED\]/gi, '').trim();
-        if (r.briefed) {
-          apdStr = apdStr ? `${apdStr} | [K3_BRIEFED]` : '[K3_BRIEFED]';
-        }
-        r.apd = apdStr;
+        r.apd = r.apd || '';
+        syncApdSystemMarkers(r);
 
         // Simpan langsung ke cache lokal & storage persistent
         const briefedMap = (typeof store !== 'undefined' ? store.get('vms-briefed-ids', {}) : {}) || {};
@@ -133,6 +128,7 @@ function initDashboard() {
         r.status = 'Selesai';
         r.outAt  = nowIso;
       }
+      syncApdSystemMarkers(r);
 
       store.set('vms-data', data);
       if (typeof syncDataToServer === 'function') syncDataToServer(r);
@@ -199,7 +195,7 @@ function exportToExcel() {
     r.usaha || '',
     r.alamat || '',
     r.pegawai || '',
-    Array.isArray(r.apd) ? r.apd.join(', ') : String(r.apd || '').replace(/\|?\s*\[K3_BRIEFED\]/gi, '').trim(),
+    stripApdSystemMarkers(r.apd),
     r.perlu || '',
     r.kend || '',
     String(r.tag || ''),
@@ -318,10 +314,28 @@ function downloadExcelXmlFallback(headers, rows, fileName) {
   }
 }
 
+function stripApdSystemMarkers(apd) {
+  const raw = Array.isArray(apd) ? apd.join(', ') : String(apd || '');
+  return raw.replace(/\|?\s*\[(?:K3_BRIEFED|IN:[^\]]+|OUT:[^\]]+)\]/gi, '').trim();
+}
+
+function syncApdSystemMarkers(record) {
+  let raw = Array.isArray(record.apd) ? record.apd.join(', ') : String(record.apd || '');
+  const existingIn = raw.match(/\[IN:([^\]]+)\]/i);
+  const existingOut = raw.match(/\[OUT:([^\]]+)\]/i);
+  const clean = stripApdSystemMarkers(raw);
+  const tags = [];
+  if (record.briefed) tags.push('[K3_BRIEFED]');
+  const inIso = (typeof record.inAt === 'string' && (record.inAt.includes('T') || record.inAt.includes(':'))) ? record.inAt : (existingIn ? existingIn[1] : '');
+  const outIso = (typeof record.outAt === 'string' && (record.outAt.includes('T') || record.outAt.includes(':'))) ? record.outAt : (existingOut ? existingOut[1] : '');
+  if (inIso) tags.push(`[IN:${inIso}]`);
+  if (outIso) tags.push(`[OUT:${outIso}]`);
+  record.apd = tags.length > 0 ? (clean ? `${clean} | ${tags.join(' ')}` : tags.join(' ')) : clean;
+}
+
 function formatApdBadges(apd) {
   if (!apd) return '<span class="apd-tag none">Tidak Ada</span>';
-  let rawApd = Array.isArray(apd) ? apd.join(', ') : String(apd);
-  rawApd = rawApd.replace(/\|?\s*\[K3_BRIEFED\]/gi, '').trim();
+  const rawApd = stripApdSystemMarkers(apd);
   if (!rawApd) return '<span class="apd-tag none">Tidak Ada</span>';
   if (rawApd.toLowerCase().includes('tidak')) {
     return '<span class="apd-tag none">⚠️ Tidak memakai APD</span>';
@@ -504,13 +518,7 @@ function toggleVisitorBriefing(id) {
   if (!r) return;
   const currentBriefed = (r.briefed === true || r.briefed === 'true' || r.briefed === 1 || String(r.apd || '').includes('[K3_BRIEFED]'));
   r.briefed = !currentBriefed;
-
-  let apdStr = Array.isArray(r.apd) ? r.apd.join(', ') : String(r.apd || '');
-  apdStr = apdStr.replace(/\|?\s*\[K3_BRIEFED\]/gi, '').trim();
-  if (r.briefed) {
-    apdStr = apdStr ? `${apdStr} | [K3_BRIEFED]` : '[K3_BRIEFED]';
-  }
-  r.apd = apdStr;
+  syncApdSystemMarkers(r);
 
   const briefedMap = (typeof store !== 'undefined' ? store.get('vms-briefed-ids', {}) : {}) || {};
   briefedMap[String(r.id)] = r.briefed;
@@ -563,6 +571,7 @@ function updateVisitorStatus(id, newStatus) {
   const nowIso = new Date().toISOString();
   if (newStatus === 'Check In') r.inAt = nowIso;
   if (newStatus === 'Selesai') r.outAt = nowIso;
+  syncApdSystemMarkers(r);
   store.set('vms-data', data);
   if (typeof syncDataToServer === 'function') syncDataToServer(r);
   renderTable();

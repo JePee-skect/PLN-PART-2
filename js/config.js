@@ -288,6 +288,21 @@ function mergeVisitorsWithLocalState(serverList) {
         isBriefed = hasApdTag || hasStored || hasLocal;
       }
 
+      const serverApd = String(serverRow.apd || '');
+      const inMatch = serverApd.match(/\[IN:([^\]]+)\]/i);
+      const outMatch = serverApd.match(/\[OUT:([^\]]+)\]/i);
+
+      const resolvedInAt = inMatch ? inMatch[1] : (
+        (localRow && typeof localRow.inAt === 'string' && localRow.inAt.includes('T') && serverRow.inAt && localRow.inAt.startsWith(String(serverRow.inAt).slice(0, 10)))
+          ? localRow.inAt
+          : serverRow.inAt
+      );
+      const resolvedOutAt = outMatch ? outMatch[1] : (
+        (localRow && typeof localRow.outAt === 'string' && localRow.outAt.includes('T') && serverRow.outAt && localRow.outAt.startsWith(String(serverRow.outAt).slice(0, 10)))
+          ? localRow.outAt
+          : serverRow.outAt
+      );
+
       briefedMap[id] = isBriefed;
       if (isBriefed) {
         registerBriefedVisitor(serverRow);
@@ -295,6 +310,8 @@ function mergeVisitorsWithLocalState(serverList) {
 
       return {
         ...serverRow,
+        inAt: resolvedInAt,
+        outAt: resolvedOutAt,
         briefed: isBriefed
       };
     });

@@ -308,29 +308,51 @@ module.exports = async (req, res) => {
       let processedIncoming = incoming;
 
       if (incoming.length > 0) {
-        const needsCheck = incoming.some(r => r && r._isNewRegistration && !r._manualBriefingOff && !r.briefed);
+        const needsCheck = incoming.some(r => r && (
+          (r._isNewRegistration && !r._manualBriefingOff && !r.briefed) ||
+          (r.status === 'Selesai' && !String(r.outAt || '').includes('T') && !String(r.outAt || '').includes(':'))
+        ));
         if (needsCheck) {
           let existing = await fetchSupabaseVisitors();
           if (!existing) existing = readLocalCache();
+          const existingMap = new Map(Array.isArray(existing) ? existing.map(x => [String(x.id), x]) : []);
+
           processedIncoming = incoming.map(r => {
-            if (r && r._isNewRegistration && !r._manualBriefingOff) {
-              const already = (r.briefed === true || r.briefed === 'true' || r.briefed === 1 || String(r.apd || '').includes('[K3_BRIEFED]'));
+            if (!r) return r;
+            let next = { ...r };
+
+            // 1. Auto-verifikasi Briefing K3 untuk registrasi baru
+            if (next._isNewRegistration && !next._manualBriefingOff) {
+              const already = (next.briefed === true || next.briefed === 'true' || next.briefed === 1 || String(next.apd || '').includes('[K3_BRIEFED]'));
               const matched = !already && Array.isArray(existing) && existing.some(prev => {
-                if (!prev || (prev.id && r.id && String(prev.id) === String(r.id))) return false;
+                if (!prev || (prev.id && next.id && String(prev.id) === String(next.id))) return false;
                 const wasBriefed = (prev.briefed === true || prev.briefed === 'true' || prev.briefed === 1 || String(prev.apd || '').includes('[K3_BRIEFED]'));
-                return wasBriefed && matchesVisitorIdentity(r, prev);
+                return wasBriefed && matchesVisitorIdentity(next, prev);
               });
               if (matched) {
-                let apdStr = Array.isArray(r.apd) ? r.apd.join(', ') : String(r.apd || '');
+                let apdStr = Array.isArray(next.apd) ? next.apd.join(', ') : String(next.apd || '');
                 apdStr = apdStr.replace(/\|?\s*\[K3_BRIEFED\]/gi, '').trim();
-                return {
-                  ...r,
-                  briefed: true,
-                  apd: apdStr ? `${apdStr} | [K3_BRIEFED]` : '[K3_BRIEFED]'
-                };
+                next.briefed = true;
+                next.apd = apdStr ? `${apdStr} | [K3_BRIEFED]` : '[K3_BRIEFED]';
               }
             }
-            return r;
+
+            // 2. Fallback server-side jam Check-out jika client lama hanya mengirim tanggal (tanpa jam)
+            if (next.status === 'Selesai') {
+              const hasTime = typeof next.outAt === 'string' && (next.outAt.includes('T') || next.outAt.includes(':'));
+              const hasApdOut = /\[OUT:[^\]]+\]/i.test(String(next.apd || ''));
+              if (!hasTime && !hasApdOut) {
+                const prev = existingMap.get(String(next.id));
+                const prevOutHasTime = prev && typeof prev.outAt === 'string' && (prev.outAt.includes('T') || prev.outAt.includes(':'));
+                if (prevOutHasTime) {
+                  next.outAt = prev.outAt;
+                } else if (!prev || prev.status !== 'Selesai') {
+                  next.outAt = new Date().toISOString();
+                }
+              }
+            }
+
+            return next;
           });
         }
         await upsertSupabaseVisitors(processedIncoming);
